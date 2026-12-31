@@ -219,6 +219,67 @@ describe("Executive team roster", () => {
     cy.getByData("executive-team-generate-link-702").should("exist");
     cy.getByData("executive-team-generate-link-705").should("not.exist");
     cy.getByData("executive-team-generate-link-704").should("not.exist");
+    cy.getByData("executive-team-role-select-703").should("exist");
+    cy.getByData("executive-team-remove-703").should("exist");
+    cy.getByData("executive-team-role-select-702").should("exist");
+    cy.getByData("executive-team-remove-702").should("exist");
+    cy.getByData("executive-team-role-select-705").should("not.exist");
+    cy.getByData("executive-team-remove-705").should("not.exist");
+    cy.getByData("executive-team-role-select-704").should("not.exist");
+    cy.getByData("executive-team-remove-704").should("not.exist");
+  });
+
+  it("removes a real member, revokes a previously valid session, and clears executive membership", () => {
+    let targetCookie = "";
+    cy.request({
+      method: "POST",
+      url: `/api/v2/semesters/${SEMESTER.id}/executive-team`,
+      body: { questId: "hdrust0", role: "executive" },
+      log: false,
+    }).its("status").should("eq", 201);
+
+    cy.request({ method: "POST", url: "/api/v2/session", body: { username: "hdrust0", password: "password" }, log: false })
+      .then((response) => {
+        const setCookie = response.headers["set-cookie"];
+        const cookie = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+        expect(cookie).to.be.a("string");
+        targetCookie = String(cookie).split(";")[0];
+        cy.request({ url: "/api/v2/session", headers: { Cookie: targetCookie }, log: false })
+          .its("body.username")
+          .should("eq", "hdrust0");
+      });
+
+    cy.login("test_president", "password");
+    cy.intercept("GET", "/api/v2/semesters", { log: false, body: { data: [firstSemester], total: 1 } }).as("actionSemesters");
+    cy.intercept("GET", `/api/v2/semesters/${SEMESTER.id}/executive-team`).as("actionRoster");
+    cy.intercept("DELETE", `/api/v2/semesters/${SEMESTER.id}/executive-team/hdrust0`).as("removeExecutive");
+    cy.visit("/admin/executive");
+    cy.wait("@actionSemesters");
+    cy.wait("@actionRoster");
+    cy.getByData("executive-team-row-62958169").should("contain", "Heinrik Drust");
+
+    cy.getByData("executive-team-remove-62958169").click();
+    cy.getByData("executive-team-remove-confirmation")
+      .should("contain", "Heinrik Drust")
+      .and("contain", firstSemester.name)
+      .and("contain", "disabled")
+      .and("contain", "Unpaid")
+      .and("contain", "free-trial limits");
+    cy.getByData("executive-team-action-confirm").click();
+    cy.wait("@removeExecutive").its("response.statusCode").should("eq", 204);
+    cy.getByData("executive-team-row-62958169").should("not.exist");
+
+    cy.clearCookies();
+    cy.request({
+      url: "/api/v2/session",
+      headers: { Cookie: targetCookie },
+      failOnStatusCode: false,
+      log: false,
+    }).its("status").should("eq", 401);
+
+    cy.login("test_president", "password");
+    cy.visit("/admin/members");
+    cy.getByData("member-status-5d312426-ad56-4231-bb12-241acbfb91e2").should("contain", "Unpaid");
   });
 
   it("keeps the generated link available for manual copy after clipboard failure", () => {

@@ -14,35 +14,6 @@
   -webkit-overflow-scrolling: touch;
 }
 
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
-
-.table th,
-.table td {
-  padding: 0.85rem 1rem;
-  border-bottom: 1px solid var(--color-gray-200, #e0e0e0);
-  vertical-align: top;
-}
-
-.table thead th {
-  background: var(--color-gray-100, #f5f5f5);
-  color: var(--color-gray-900, #212121);
-  font-size: 0.8rem;
-  letter-spacing: 0.03em;
-}
-
-.table tbody th {
-  min-width: 10rem;
-  font-weight: 600;
-}
-
-.table tbody tr:nth-child(even) {
-  background: var(--color-gray-50, #fafafa);
-}
-
 .status {
   display: inline-block;
   padding: 0.2rem 0.55rem;
@@ -81,9 +52,34 @@
 }
 
 .activationAction {
-  display: grid;
-  min-width: 13rem;
-  gap: 0.45rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.activationActionWithLink {
+  width: 14rem;
+  align-content: flex-start;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.confirmationActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.inlineRole {
+  max-width: 13rem;
 }
 
 .activationLink {
@@ -96,31 +92,13 @@
   font: inherit;
 }
 
-.actionButton {
-  justify-self: start;
-  min-height: 2.25rem;
-  padding: 0.4rem 0.7rem;
-  border: 1px solid var(--color-gray-400, #bbb);
-  border-radius: 4px;
-  background: var(--color-background, #fff);
-  color: var(--color-gray-900, #212121);
-  font: inherit;
-  cursor: pointer;
+.activationActionWithLink .activationLink {
+  min-width: 0;
 }
 
-.actionButton:hover:not(:disabled) {
-  background: var(--color-gray-100, #f5f5f5);
-}
-
-.actionButton:focus-visible,
 .activationLink:focus-visible {
   outline: 2px solid var(--color-primary, #f4b80f);
   outline-offset: 2px;
-}
-
-.actionButton:disabled {
-  cursor: wait;
-  opacity: 0.65;
 }
 
 .actionError {
@@ -152,15 +130,4 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-@media (max-width: 700px) {
-  .table th,
-  .table td {
-    padding: 0.7rem;
-  }
-
-  .activationAction {
-    min-width: 12rem;
-  }
 }

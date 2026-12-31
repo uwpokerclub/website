@@ -13,6 +13,7 @@ interface Permissions {
   get: boolean;
   list: boolean;
   edit: boolean;
+  update: boolean;
   delete: boolean;
   end: boolean;
   restart: boolean;

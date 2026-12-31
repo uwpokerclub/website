@@ -30,6 +30,23 @@ export function createExecutiveTeamActivationLink(
   );
 }
 
+export function changeExecutiveTeamRole(
+  semesterId: string,
+  username: string,
+  data: { role: ExecutiveTeamRole },
+): Promise<void> {
+  return apiClient<void>(`v2/semesters/${semesterId}/executive-team/${encodeURIComponent(username)}`, {
+    method: "PATCH",
+    body: data,
+  });
+}
+
+export function removeExecutiveTeamMember(semesterId: string, username: string): Promise<void> {
+  return apiClient<void>(`v2/semesters/${semesterId}/executive-team/${encodeURIComponent(username)}`, {
+    method: "DELETE",
+  });
+}
+
 export function addExecutiveTeamMember(
   semesterId: string,
   data: AddExecutiveTeamMemberRequest,

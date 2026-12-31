@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
-import { useToast } from "@uwpokerclub/components";
+import { Button, Modal, Select, useToast } from "@uwpokerclub/components";
 import { QueryErrorState } from "@/components";
 import { useAuth, useCurrentSemester } from "@/hooks";
+import { ApiError } from "@/lib/apiClient";
 import { useSemesters } from "@/features/semesters/hooks/useSemesterQueries";
 import { createExecutiveTeamActivationLink } from "../api/executiveTeamApi";
 import { AddExecutiveMemberModal } from "./AddExecutiveMemberModal";
-import { useExecutiveTeam } from "../hooks/useExecutiveTeamQueries";
+import {
+  useChangeExecutiveTeamRole,
+  useExecutiveTeam,
+  useRemoveExecutiveTeamMember,
+} from "../hooks/useExecutiveTeamQueries";
 import type { ExecutiveTeamMember } from "../types";
 import { semesterRosterStatus } from "../utils/semesterRosterStatus";
 import styles from "./ExecutiveTeamRoster.module.css";
@@ -28,6 +33,18 @@ const accountStatusLabels = {
   pending_activation: "Pending activation",
   disabled: "Disabled",
 } as const;
+
+type ExecutiveRole = "executive" | "tournament_director";
+type RosterAction =
+  | { type: "role"; semesterId: string; semesterName: string; member: ExecutiveTeamMember; role: ExecutiveRole }
+  | { type: "remove"; semesterId: string; semesterName: string; member: ExecutiveTeamMember };
+
+function actionErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return "This account is part of a pending officer transition. Manage it through the officer transition flow, then refresh the roster.";
+  }
+  return error instanceof Error ? error.message : "Unable to update this executive team member.";
+}
 
 function statusFor(member: ExecutiveTeamMember): string {
   if (!member.hasLogin) return "No account";
@@ -106,12 +123,19 @@ function ActivationLinkAction({ semesterId, member }: { semesterId: string; memb
 export function ExecutiveTeamRoster() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [addModalSemesterId, setAddModalSemesterId] = useState<string | null>(null);
+  const [rosterAction, setRosterAction] = useState<RosterAction | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const { currentSemester, loading: semesterLoading } = useCurrentSemester();
+  const { showToast } = useToast();
   const semesters = useSemesters();
   const { hasPermission } = useAuth();
   const canView = hasPermission("get", "executive-team");
   const canCreate = hasPermission("create", "executive-team");
+  const canUpdate = hasPermission("update", "executive-team");
+  const canDelete = hasPermission("delete", "executive-team");
   const roster = useExecutiveTeam(currentSemester?.id, canView);
+  const changeRole = useChangeExecutiveTeamRole();
+  const removeMember = useRemoveExecutiveTeamMember();
   const today = new Date();
 
   useEffect(() => {
@@ -120,6 +144,55 @@ export function ExecutiveTeamRoster() {
       setAddModalSemesterId(null);
     }
   }, [addModalSemesterId, currentSemester?.id, isAddModalOpen]);
+
+  useEffect(() => {
+    if (rosterAction && currentSemester?.id !== rosterAction.semesterId) {
+      setRosterAction(null);
+      setActionError(null);
+    }
+  }, [currentSemester?.id, rosterAction]);
+
+  const closeRosterAction = () => {
+    if (changeRole.isPending || removeMember.isPending) return;
+    setRosterAction(null);
+    setActionError(null);
+  };
+
+  const submitRosterAction = async () => {
+    if (!rosterAction || currentSemester?.id !== rosterAction.semesterId) {
+      setRosterAction(null);
+      setActionError(null);
+      return;
+    }
+    if (rosterAction.type === "role" && rosterAction.role === rosterAction.member.role) return;
+    const action = rosterAction;
+    if (!action.member.username) return;
+    setActionError(null);
+    try {
+      if (action.type === "role") {
+        await changeRole.mutateAsync({
+          semesterId: action.semesterId,
+          username: action.member.username,
+          role: action.role,
+        });
+        showToast({
+          message: `Role updated for ${action.member.firstName} ${action.member.lastName}.`,
+          variant: "success",
+          duration: 3000,
+        });
+      } else {
+        await removeMember.mutateAsync({ semesterId: action.semesterId, username: action.member.username });
+        showToast({
+          message: `${action.member.firstName} ${action.member.lastName} was removed from the executive team.`,
+          variant: "success",
+          duration: 3000,
+        });
+      }
+      if (currentSemester?.id === action.semesterId) setRosterAction(null);
+    } catch (error) {
+      if (currentSemester?.id === action.semesterId) setActionError(actionErrorMessage(error));
+    }
+  };
 
   if (semesterLoading || semesters.isLoading || (canView && currentSemester && roster.isPending)) {
     return (
@@ -213,7 +286,7 @@ export function ExecutiveTeamRoster() {
                 <th scope="col">Quest ID</th>
                 <th scope="col">Role</th>
                 <th scope="col">Account status</th>
-                <th scope="col">Activation link</th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -224,6 +297,12 @@ export function ExecutiveTeamRoster() {
                   member.hasExecutiveMembership &&
                   member.hasLogin &&
                   member.accountStatus === "pending_activation" &&
+                  !!member.username &&
+                  (member.role === "executive" || member.role === "tournament_director");
+                const canManageMember =
+                  !isReadOnly &&
+                  member.hasExecutiveMembership &&
+                  member.hasLogin &&
                   !!member.username &&
                   (member.role === "executive" || member.role === "tournament_director");
                 return (
@@ -242,6 +321,47 @@ export function ExecutiveTeamRoster() {
                       </span>
                     </td>
                     <td>
+                      {canManageMember && (canUpdate || canDelete) && (
+                        <div className={styles.activationAction}>
+                          {canUpdate && (
+                            <button
+                              type="button"
+                              className={styles.actionButton}
+                              data-qa={`executive-team-change-role-${member.memberId}`}
+                              onClick={() => {
+                                setActionError(null);
+                                setRosterAction({
+                                  type: "role",
+                                  semesterId: currentSemester.id,
+                                  semesterName: currentSemester.name,
+                                  member,
+                                  role: member.role === "executive" ? "tournament_director" : "executive",
+                                });
+                              }}
+                            >
+                              Change role
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              className={styles.actionButton}
+                              data-qa={`executive-team-remove-${member.memberId}`}
+                              onClick={() => {
+                                setActionError(null);
+                                setRosterAction({
+                                  type: "remove",
+                                  semesterId: currentSemester.id,
+                                  semesterName: currentSemester.name,
+                                  member,
+                                });
+                              }}
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {canGenerateLink ? (
                         <ActivationLinkAction
                           key={`${currentSemester.id}:${member.username}`}
@@ -276,6 +396,88 @@ export function ExecutiveTeamRoster() {
             setAddModalSemesterId(null);
           }}
         />
+      )}
+      {rosterAction && (
+        <Modal
+          isOpen
+          onClose={closeRosterAction}
+          title={rosterAction.type === "role" ? "Confirm executive role change" : "Confirm executive team removal"}
+          size="md"
+          data-qa={`executive-team-${rosterAction.type}-confirmation`}
+          footer={
+            <div className={styles.confirmationActions}>
+              <Button
+                variant="tertiary"
+                onClick={closeRosterAction}
+                disabled={changeRole.isPending || removeMember.isPending}
+                data-qa="executive-team-action-cancel"
+              >
+                Cancel
+              </Button>
+              <Button
+                variant={rosterAction.type === "remove" ? "destructive" : "primary"}
+                onClick={() => void submitRosterAction()}
+                disabled={
+                  currentSemester?.id !== rosterAction.semesterId ||
+                  changeRole.isPending ||
+                  removeMember.isPending ||
+                  (rosterAction.type === "role" && rosterAction.role === rosterAction.member.role)
+                }
+                data-qa="executive-team-action-confirm"
+              >
+                {changeRole.isPending || removeMember.isPending
+                  ? "Saving…"
+                  : rosterAction.type === "role"
+                    ? "Confirm role change"
+                    : "Remove team member"}
+              </Button>
+            </div>
+          }
+        >
+          {actionError && (
+            <p className={styles.actionError} role="alert" data-qa="executive-team-action-error">
+              {actionError}
+            </p>
+          )}
+          {rosterAction.type === "role" ? (
+            <>
+              <p>
+                Change {rosterAction.member.firstName} {rosterAction.member.lastName}’s role for{" "}
+                {rosterAction.semesterName}?
+              </p>
+              <label className={styles.confirmationLabel} htmlFor="executive-team-role">
+                Role
+              </label>
+              <Select
+                id="executive-team-role"
+                data-qa="executive-team-role-select"
+                value={rosterAction.role}
+                onChange={(event) => setRosterAction({ ...rosterAction, role: event.target.value as ExecutiveRole })}
+                options={[
+                  { value: "executive", label: "Executive" },
+                  { value: "tournament_director", label: "Tournament Director" },
+                ]}
+                fullWidth
+              />
+              <p>They will be signed out and must sign back in for the role to apply.</p>
+              {rosterAction.role === rosterAction.member.role && (
+                <p role="status">Select a different role to continue.</p>
+              )}
+            </>
+          ) : (
+            <>
+              <p>
+                Remove {rosterAction.member.firstName} {rosterAction.member.lastName} from the executive team for{" "}
+                {rosterAction.semesterName}?
+              </p>
+              <p>Their account will be disabled and they will be signed out immediately.</p>
+              <p>
+                They will lose executive membership, become Unpaid, and be subject to free-trial limits for the rest of
+                the term.
+              </p>
+            </>
+          )}
+        </Modal>
       )}
     </div>
   );

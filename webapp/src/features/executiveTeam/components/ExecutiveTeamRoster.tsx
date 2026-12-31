@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Modal, Select, Table, type TableColumn, useToast } from "@uwpokerclub/components";
-import { FaTrash } from "react-icons/fa";
+import { FaLink, FaTrash } from "react-icons/fa";
 import { QueryErrorState } from "@/components";
 import { useAuth, useCurrentSemester } from "@/hooks";
 import { ApiError } from "@/lib/apiClient";
@@ -111,15 +111,25 @@ function ActivationLinkAction({ semesterId, member }: { semesterId: string; memb
           </Button>
         </>
       ) : (
-        <Button
-          variant="secondary"
-          size="small"
-          onClick={() => void generate()}
-          disabled={isGenerating}
-          data-qa={`executive-team-generate-link-${member.memberId}`}
-        >
-          {isGenerating ? "Generating…" : "Generate replacement link"}
-        </Button>
+        <>
+          <Button
+            variant="secondary"
+            size="small"
+            iconBefore={<FaLink aria-hidden="true" />}
+            aria-label={`Generate replacement link for ${member.firstName} ${member.lastName}`}
+            title={`Generate replacement link for ${member.firstName} ${member.lastName}`}
+            loading={isGenerating}
+            loadingText={`Generating replacement link for ${member.firstName} ${member.lastName}`}
+            onClick={() => void generate()}
+            disabled={isGenerating}
+            data-qa={`executive-team-generate-link-${member.memberId}`}
+          />
+          {isGenerating && (
+            <span className={styles.visuallyHidden} role="status" aria-live="polite">
+              Generating replacement link for {member.firstName} {member.lastName}…
+            </span>
+          )}
+        </>
       )}
       {error && (
         <p className={styles.actionError} role="alert">

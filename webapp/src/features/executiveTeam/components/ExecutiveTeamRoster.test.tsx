@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import type { ButtonHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { ExecutiveTeamRoster } from "./ExecutiveTeamRoster";
@@ -57,12 +57,24 @@ jest.mock("@uwpokerclub/components", () => ({
     children,
     onClick,
     disabled,
+    loading,
     iconBefore,
     title,
     "aria-label": ariaLabel,
     "data-qa": dataQa,
-  }: ButtonHTMLAttributes<HTMLButtonElement> & { "data-qa"?: string; iconBefore?: ReactNode }) => (
-    <button onClick={onClick} disabled={disabled} title={title} aria-label={ariaLabel} data-qa={dataQa}>
+  }: ButtonHTMLAttributes<HTMLButtonElement> & {
+    "data-qa"?: string;
+    iconBefore?: ReactNode;
+    loading?: boolean;
+  }) => (
+    <button
+      onClick={onClick}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      title={title}
+      aria-label={ariaLabel}
+      data-qa={dataQa}
+    >
       {iconBefore}
       {children}
     </button>
@@ -239,7 +251,10 @@ describe("ExecutiveTeamRoster", () => {
     expect(screen.getByText("No Login")).toBeInTheDocument();
     expect(screen.getByText("nologin")).toBeInTheDocument();
     expect(screen.getByText("No account").closest("tr")).toHaveTextContent("No Login");
-    expect(screen.getByRole("button", { name: /generate replacement link/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate replacement link for Grace Hopper" })).toBeInTheDocument();
+    const generateLink = screen.getByRole("button", { name: "Generate replacement link for Grace Hopper" });
+    expect(generateLink).toHaveAttribute("title", "Generate replacement link for Grace Hopper");
+    expect(generateLink).toHaveTextContent(/^$/);
     expect(container.querySelector('[data-qa="executive-team-row-3"]')).not.toHaveTextContent(
       "Generate replacement link",
     );
@@ -281,7 +296,7 @@ describe("ExecutiveTeamRoster", () => {
     });
 
     render(<ExecutiveTeamRoster />);
-    await user.click(screen.getByRole("button", { name: "Generate replacement link" }));
+    await user.click(screen.getByRole("button", { name: "Generate replacement link for Ada Lovelace" }));
 
     const link = await screen.findByLabelText("Replacement activation link for Ada Lovelace");
     expect(link).toHaveValue("http://localhost/activate#token=one-time-token");
@@ -290,6 +305,32 @@ describe("ExecutiveTeamRoster", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Select and copy the link manually.");
     expect(link).toHaveValue("http://localhost/activate#token=one-time-token");
     expect(createExecutiveTeamActivationLink).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces replacement link generation while the icon button is busy", async () => {
+    const user = userEvent.setup();
+    let resolveActivation!: (value: { activationToken: string }) => void;
+    (useExecutiveTeam as jest.Mock).mockReturnValue(
+      queryResult({
+        data: { members: [member({ accountStatus: "pending_activation", activationOutstanding: true })] },
+      }),
+    );
+    (createExecutiveTeamActivationLink as jest.Mock).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveActivation = resolve;
+        }),
+    );
+
+    render(<ExecutiveTeamRoster />);
+    const generateLink = screen.getByRole("button", { name: "Generate replacement link for Ada Lovelace" });
+    await user.click(generateLink);
+    expect(generateLink).toBeDisabled();
+    expect(generateLink).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Generating replacement link for Ada Lovelace…");
+
+    await act(async () => resolveActivation({ activationToken: "one-time-token" }));
+    expect(await screen.findByLabelText("Replacement activation link for Ada Lovelace")).toBeInTheDocument();
   });
 
   it("shows generation errors without a link and retries roster loading", async () => {
@@ -309,7 +350,7 @@ describe("ExecutiveTeamRoster", () => {
     );
     (createExecutiveTeamActivationLink as jest.Mock).mockRejectedValue(new Error("replacement unavailable"));
     rerender(<ExecutiveTeamRoster />);
-    await user.click(screen.getByRole("button", { name: "Generate replacement link" }));
+    await user.click(screen.getByRole("button", { name: "Generate replacement link for Ada Lovelace" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("replacement unavailable");
     expect(screen.queryByLabelText(/replacement activation link/i)).not.toBeInTheDocument();
   });

@@ -22,7 +22,17 @@ func NewMembershipRepository(db *gorm.DB) store.MembershipRepository {
 }
 
 func (r *postgresMembershipRepository) Create(membership *models.Membership) error {
-	return r.db.Create(membership).Error
+	result := r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "semester_id"}},
+		DoNothing: true,
+	}).Create(membership)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return store.ErrAlreadyExists
+	}
+	return nil
 }
 
 func (r *postgresMembershipRepository) FindByID(id uuid.UUID) (models.Membership, error) {
@@ -49,6 +59,51 @@ func (r *postgresMembershipRepository) FindByIDAndSemesterID(id uuid.UUID, semes
 	}
 
 	return membership, nil
+}
+
+func (r *postgresMembershipRepository) FindByUserAndSemester(userID uint64, semesterID uuid.UUID) (models.Membership, error) {
+	var membership models.Membership
+	if err := (models.Membership{}).Preload(r.db).
+		First(&membership, "memberships.user_id = ? AND memberships.semester_id = ?", userID, semesterID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.Membership{}, store.ErrNotFound
+		}
+		return models.Membership{}, err
+	}
+	return membership, nil
+}
+
+func (r *postgresMembershipRepository) ListExecutiveTeam(semesterID uuid.UUID) ([]models.ExecutiveTeamMember, error) {
+	var members []models.ExecutiveTeamMember
+	err := r.db.Table("memberships").
+		Select(`users.id AS member_id, users.first_name, users.last_name, users.quest_id,
+			logins.username, logins.role, logins.status AS account_status,
+			(logins.username IS NOT NULL) AS has_login,
+			COALESCE(logins.status = ?, false) AS activation_outstanding,
+			true AS has_executive_membership`, models.LoginStatusPendingActivation).
+		Joins("JOIN users ON users.id = memberships.user_id").
+		Joins("LEFT JOIN logins ON btrim(users.quest_id) <> '' AND lower(btrim(logins.username)) = lower(btrim(users.quest_id))").
+		Where("memberships.semester_id = ? AND memberships.executive = ?", semesterID, true).
+		Order("users.last_name ASC").
+		Order("users.first_name ASC").
+		Order("users.quest_id ASC").
+		Order("users.id ASC").
+		Scan(&members).Error
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[uint64]struct{}, len(members))
+	for _, member := range members {
+		if _, exists := seen[member.MemberID]; exists {
+			return nil, store.ErrDuplicateExecutiveTeamLoginIdentity
+		}
+		seen[member.MemberID] = struct{}{}
+	}
+	if members == nil {
+		members = make([]models.ExecutiveTeamMember, 0)
+	}
+	return members, nil
 }
 
 func (r *postgresMembershipRepository) LockByIDAndSemesterID(id uuid.UUID, semesterID uuid.UUID) (models.Membership, error) {

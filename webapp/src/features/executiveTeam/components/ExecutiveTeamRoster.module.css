@@ -1,0 +1,133 @@
+.roster {
+  width: 100%;
+}
+
+.rosterActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 1rem;
+}
+
+.tableWrapper {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.status {
+  display: inline-block;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-gray-100, #f5f5f5);
+  color: var(--color-gray-900, #212121);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.active {
+  background: var(--color-success-light, #e6f4ea);
+  color: var(--color-success-dark, #155724);
+}
+
+.pending_activation {
+  background: var(--color-warning-light, #fffbeb);
+  color: var(--color-warning-dark, #7c4a03);
+}
+
+.disabled {
+  background: var(--color-danger-light, #fee2e2);
+  color: var(--color-danger-dark, #a50e0e);
+}
+
+.noAccount {
+  background: var(--color-gray-100, #f5f5f5);
+  color: var(--color-gray-700, #555);
+}
+
+.guidance {
+  display: block;
+  margin-top: 0.35rem;
+  color: var(--color-text-secondary, #666);
+  font-size: 0.8rem;
+}
+
+.activationAction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.activationActionWithLink {
+  width: 14rem;
+  align-content: flex-start;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.confirmationActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.inlineRole {
+  max-width: 13rem;
+}
+
+.activationLink {
+  width: 100%;
+  min-width: 12rem;
+  padding: 0.45rem;
+  border: 1px solid var(--color-gray-300, #ccc);
+  border-radius: 4px;
+  color: var(--color-gray-900, #212121);
+  font: inherit;
+}
+
+.activationActionWithLink .activationLink {
+  min-width: 0;
+}
+
+.activationLink:focus-visible {
+  outline: 2px solid var(--color-primary, #f4b80f);
+  outline-offset: 2px;
+}
+
+.actionError {
+  margin: 0;
+  color: var(--color-danger-dark, #a50e0e);
+  font-size: 0.8rem;
+}
+
+.readOnlyNotice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--color-warning, #b7791f);
+  background: var(--color-warning-light, #fffbeb);
+}
+
+.message {
+  margin: 0;
+  padding: 1.25rem;
+  color: var(--color-text-secondary, #666);
+  text-align: center;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

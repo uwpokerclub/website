@@ -3,6 +3,7 @@ package services
 import (
 	"api/internal/models"
 	"api/internal/store"
+	"api/internal/utils"
 	"errors"
 	"time"
 
@@ -21,20 +22,31 @@ func NewMembershipService(st store.Store) *membershipService {
 	}
 }
 
-func (ms *membershipService) CreateMembership(semesterID uuid.UUID, req *models.CreateMembershipRequest, source models.MembershipSource) (*models.Membership, error) {
+// ValidateCreateMembershipRequest applies the create-only membership state
+// validation. Controllers can call it before beginning a transaction; the
+// service method also calls it so every caller gets the same validation.
+func ValidateCreateMembershipRequest(req *models.CreateMembershipRequest) error {
 	if !req.Paid && req.Discounted {
-		return nil, errors.New("cannot create membership that is not paid and discounted")
+		return errors.New("cannot create membership that is not paid and discounted")
 	}
 
 	if req.Executive && (req.Paid || req.Discounted) {
-		return nil, ErrExecutiveCannotBePaid
+		return ErrExecutiveCannotBePaid
 	}
 
-	tx, err := ms.store.BeginTx()
-	if err != nil {
+	return nil
+}
+
+// CreateMembership writes through the store supplied to NewMembershipService.
+// The store must be an active caller-owned transaction; the caller is
+// responsible for beginning, committing, or rolling it back.
+func (ms *membershipService) CreateMembership(semesterID uuid.UUID, req *models.CreateMembershipRequest, source models.MembershipSource) (*models.Membership, error) {
+	if err := ValidateCreateMembershipRequest(req); err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+
+	tx := ms.store
+	var err error
 
 	membership := models.Membership{
 		UserID:     req.UserID,
@@ -64,19 +76,48 @@ func (ms *membershipService) CreateMembership(semesterID uuid.UUID, req *models.
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
 	return &membership, nil
 }
 
-func (ms *membershipService) UpdateMembership(id uuid.UUID, semesterID uuid.UUID, req *models.UpdateMembershipRequest) (*models.Membership, error) {
-	tx, err := ms.store.BeginTx()
+// EnsureExecutiveMembership creates an executive membership when the user is not
+// registered for the semester, or promotes the existing membership. The caller
+// owns the transaction supplied to NewMembershipService.
+func (ms *membershipService) EnsureExecutiveMembership(userID uint64, semesterID uuid.UUID, source models.MembershipSource) (*models.Membership, error) {
+	existing, err := ms.store.Memberships().FindByUserAndSemester(userID, semesterID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+
+	if errors.Is(err, store.ErrNotFound) {
+		_, err = ms.CreateMembership(semesterID, &models.CreateMembershipRequest{
+			UserID:    userID,
+			Executive: true,
+		}, source)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if _, err := ms.UpdateMembership(existing.ID, semesterID, &models.UpdateMembershipRequest{Executive: utils.BoolToPtr(true)}); err != nil {
+			return nil, err
+		}
+	}
+
+	// Use the same lookup for both paths so Postgres returns the same associations
+	// for a newly created membership and a promoted one. In-memory stores return
+	// only associations they can represent locally.
+	result, err := ms.store.Memberships().FindByUserAndSemester(userID, semesterID)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	return &result, nil
+}
+
+// UpdateMembership writes through the store supplied to NewMembershipService.
+// The store must be an active caller-owned transaction; the caller is
+// responsible for beginning, committing, or rolling it back.
+func (ms *membershipService) UpdateMembership(id uuid.UUID, semesterID uuid.UUID, req *models.UpdateMembershipRequest) (*models.Membership, error) {
+	tx := ms.store
+	var err error
 
 	// Serialize status transitions with trial entry creation and use the locked
 	// row as the source of truth for both eligibility and budget deltas.
@@ -117,6 +158,7 @@ func (ms *membershipService) UpdateMembership(id uuid.UUID, semesterID uuid.UUID
 
 	originalPaid := existingMembership.Paid
 	originalDiscounted := existingMembership.Discounted
+	originalExecutive := existingMembership.Executive
 
 	semester, err := tx.Semesters().FindByID(existingMembership.SemesterID)
 	if err != nil {
@@ -174,18 +216,22 @@ func (ms *membershipService) UpdateMembership(id uuid.UUID, semesterID uuid.UUID
 				}
 				existingMembership.FreeTrialAvailable = true
 			}
-		} else if existingMembership.EligibleForFreeTrial() && semester.FreeTrialLimit > 0 {
-			attendance, err := tx.Entries().CountByMembershipID(existingMembership.ID)
-			if err != nil {
+		}
+	}
+
+	// Recompute when an unpaid member becomes trial-eligible, including when
+	// executive status is cleared without changing paid status.
+	if !finalPaid && (originalPaid != finalPaid || (originalExecutive && !finalExecutive)) && existingMembership.EligibleForFreeTrial() && semester.FreeTrialLimit > 0 {
+		attendance, err := tx.Entries().CountByMembershipID(existingMembership.ID)
+		if err != nil {
+			return nil, err
+		}
+		stillAvailable := attendance < int64(semester.FreeTrialLimit)
+		if stillAvailable != existingMembership.FreeTrialAvailable {
+			if err := tx.Memberships().SetFreeTrialAvailable(existingMembership.ID, stillAvailable); err != nil {
 				return nil, err
 			}
-			stillAvailable := attendance < int64(semester.FreeTrialLimit)
-			if stillAvailable != existingMembership.FreeTrialAvailable {
-				if err := tx.Memberships().SetFreeTrialAvailable(existingMembership.ID, stillAvailable); err != nil {
-					return nil, err
-				}
-				existingMembership.FreeTrialAvailable = stillAvailable
-			}
+			existingMembership.FreeTrialAvailable = stillAvailable
 		}
 	}
 
@@ -199,10 +245,6 @@ func (ms *membershipService) UpdateMembership(id uuid.UUID, semesterID uuid.UUID
 	// row lock.
 	responseMembership, err := tx.Memberships().FindByIDAndSemesterID(id, semesterID)
 	if err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 

@@ -3,15 +3,15 @@ package inmemory
 import (
 	"api/internal/models"
 	"api/internal/store"
-	"fmt"
 	"sort"
 	"strings"
 	"sync"
 )
 
 type inMemoryLoginRepository struct {
-	mu     sync.RWMutex
-	logins map[string]*models.Login
+	mu      sync.RWMutex
+	logins  map[string]*models.Login
+	members *inMemoryMemberRepository
 }
 
 var _ store.LoginRepository = (*inMemoryLoginRepository)(nil)
@@ -31,7 +31,8 @@ func (r *inMemoryLoginRepository) clone() *inMemoryLoginRepository {
 	defer r.mu.RUnlock()
 
 	c := &inMemoryLoginRepository{
-		logins: make(map[string]*models.Login, len(r.logins)),
+		logins:  make(map[string]*models.Login, len(r.logins)),
+		members: r.members,
 	}
 	for username, l := range r.logins {
 		lc := *l
@@ -45,7 +46,7 @@ func (r *inMemoryLoginRepository) Create(login *models.Login) error {
 	defer r.mu.Unlock()
 
 	if _, exists := r.logins[login.Username]; exists {
-		return fmt.Errorf("login with username %q already exists", login.Username)
+		return store.ErrAlreadyExists
 	}
 	if login.Status == "" {
 		login.Status = models.LoginStatusActive
@@ -193,12 +194,46 @@ func (r *inMemoryLoginRepository) List(pagination *models.Pagination, search str
 
 func (r *inMemoryLoginRepository) FindByUsernameWithMember(username string) (models.LoginWithMember, error) {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
-
 	login, exists := r.logins[username]
+	var result models.LoginWithMember
+	loginUsername := ""
+	if exists {
+		result = models.LoginWithMember{Username: login.Username, Role: login.Role, Status: login.Status}
+		loginUsername = login.Username
+	}
+	r.mu.RUnlock()
 	if !exists {
 		return models.LoginWithMember{}, store.ErrNotFound
 	}
+	if r.members == nil {
+		return result, nil
+	}
+	r.members.mu.RLock()
+	defer r.members.mu.RUnlock()
+	for _, member := range r.members.members {
+		if member.QuestID == loginUsername {
+			result.LinkedMember = &models.LinkedMemberInfo{ID: member.ID, FirstName: member.FirstName, LastName: member.LastName}
+			break
+		}
+	}
+	return result, nil
+}
 
-	return models.LoginWithMember{Username: login.Username, Role: login.Role, Status: login.Status}, nil
+func (r *inMemoryLoginRepository) findByNormalizedUsernames(usernames []string) ([]models.ExecutiveTeamLogin, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	wanted := map[string]struct{}{}
+	for _, username := range usernames {
+		if normalized := strings.ToLower(strings.TrimSpace(username)); normalized != "" {
+			wanted[normalized] = struct{}{}
+		}
+	}
+	var logins []models.ExecutiveTeamLogin
+	for _, login := range r.logins {
+		if _, matches := wanted[strings.ToLower(strings.TrimSpace(login.Username))]; matches {
+			logins = append(logins, models.ExecutiveTeamLogin{Username: login.Username, Role: login.Role, AccountStatus: login.Status})
+		}
+	}
+	sort.Slice(logins, func(i, j int) bool { return logins[i].Username < logins[j].Username })
+	return logins, nil
 }

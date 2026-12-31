@@ -4,7 +4,7 @@ import { QueryErrorState } from "@/components";
 import { useAuth, useCurrentSemester } from "@/hooks";
 import { ApiError } from "@/lib/apiClient";
 import { useSemesters } from "@/features/semesters/hooks/useSemesterQueries";
-import { createExecutiveTeamActivationLink } from "../api/executiveTeamApi";
+import { createExecutiveTeamActivationLink, type ExecutiveTeamRole } from "../api/executiveTeamApi";
 import { AddExecutiveMemberModal } from "./AddExecutiveMemberModal";
 import {
   useChangeExecutiveTeamRole,
@@ -34,9 +34,8 @@ const accountStatusLabels = {
   disabled: "Disabled",
 } as const;
 
-type ExecutiveRole = "executive" | "tournament_director";
 type RosterAction =
-  | { type: "role"; semesterId: string; semesterName: string; member: ExecutiveTeamMember; role: ExecutiveRole }
+  | { type: "role"; semesterId: string; semesterName: string; member: ExecutiveTeamMember; role: ExecutiveTeamRole }
   | { type: "remove"; semesterId: string; semesterName: string; member: ExecutiveTeamMember };
 
 function actionErrorMessage(error: unknown): string {
@@ -49,6 +48,16 @@ function actionErrorMessage(error: unknown): string {
 function statusFor(member: ExecutiveTeamMember): string {
   if (!member.hasLogin) return "No account";
   return member.accountStatus ? (accountStatusLabels[member.accountStatus] ?? "Unknown") : "Unknown";
+}
+
+function isExecutiveRole(role: string | null): role is ExecutiveTeamRole {
+  return role === "executive" || role === "tournament_director";
+}
+
+function isManageableExecutiveMember(member: ExecutiveTeamMember, isReadOnly: boolean): boolean {
+  return (
+    !isReadOnly && member.hasExecutiveMembership && member.hasLogin && !!member.username && isExecutiveRole(member.role)
+  );
 }
 
 function ActivationLinkAction({ semesterId, member }: { semesterId: string; member: ExecutiveTeamMember }) {
@@ -292,19 +301,14 @@ export function ExecutiveTeamRoster() {
             <tbody>
               {members.map((member) => {
                 const protectedRole = member.role ? protectedRoles.has(member.role) : false;
-                const canGenerateLink =
-                  !isReadOnly &&
-                  member.hasExecutiveMembership &&
-                  member.hasLogin &&
-                  member.accountStatus === "pending_activation" &&
-                  !!member.username &&
-                  (member.role === "executive" || member.role === "tournament_director");
-                const canManageMember =
-                  !isReadOnly &&
-                  member.hasExecutiveMembership &&
-                  member.hasLogin &&
-                  !!member.username &&
-                  (member.role === "executive" || member.role === "tournament_director");
+                const canManageMember = isManageableExecutiveMember(member, isReadOnly);
+                const canGenerateLink = canManageMember && member.accountStatus === "pending_activation";
+                const displayedRole =
+                  rosterAction?.type === "role" &&
+                  rosterAction.semesterId === currentSemester.id &&
+                  rosterAction.member.memberId === member.memberId
+                    ? rosterAction.role
+                    : member.role;
                 return (
                   <tr key={member.memberId} data-qa={`executive-team-row-${member.memberId}`}>
                     <th scope="row">{`${member.firstName} ${member.lastName}`.trim() || "Name unavailable"}</th>
@@ -312,6 +316,41 @@ export function ExecutiveTeamRoster() {
                     <td>
                       {member.role ? (roleLabels[member.role] ?? "Unknown role") : "Not assigned (no account)"}
                       {protectedRole && <span className={styles.guidance}>Managed through officer transition.</span>}
+                      {canManageMember && canUpdate && (
+                        <div className={styles.inlineRole}>
+                          <label className={styles.visuallyHidden} htmlFor={`executive-team-role-${member.memberId}`}>
+                            Role for {member.firstName} {member.lastName}
+                          </label>
+                          <Select
+                            id={`executive-team-role-${member.memberId}`}
+                            data-qa={`executive-team-role-select-${member.memberId}`}
+                            value={displayedRole ?? ""}
+                            onChange={(event) => {
+                              const role = event.target.value as ExecutiveTeamRole;
+                              if (role === member.role) {
+                                if (rosterAction?.type === "role" && rosterAction.member.memberId === member.memberId) {
+                                  setRosterAction(null);
+                                  setActionError(null);
+                                }
+                                return;
+                              }
+                              setActionError(null);
+                              setRosterAction({
+                                type: "role",
+                                semesterId: currentSemester.id,
+                                semesterName: currentSemester.name,
+                                member,
+                                role,
+                              });
+                            }}
+                            options={[
+                              { value: "executive", label: "Executive" },
+                              { value: "tournament_director", label: "Tournament Director" },
+                            ]}
+                            fullWidth
+                          />
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span
@@ -323,25 +362,6 @@ export function ExecutiveTeamRoster() {
                     <td>
                       {canManageMember && (canUpdate || canDelete) && (
                         <div className={styles.activationAction}>
-                          {canUpdate && (
-                            <button
-                              type="button"
-                              className={styles.actionButton}
-                              data-qa={`executive-team-change-role-${member.memberId}`}
-                              onClick={() => {
-                                setActionError(null);
-                                setRosterAction({
-                                  type: "role",
-                                  semesterId: currentSemester.id,
-                                  semesterName: currentSemester.name,
-                                  member,
-                                  role: member.role === "executive" ? "tournament_director" : "executive",
-                                });
-                              }}
-                            >
-                              Change role
-                            </button>
-                          )}
                           {canDelete && (
                             <button
                               type="button"
@@ -376,9 +396,9 @@ export function ExecutiveTeamRoster() {
                               ? "Use officer transition to replace this link"
                               : "No activation action is available for this account"}
                         </span>
-                      ) : (
+                      ) : !canManageMember || (!canUpdate && !canDelete) ? (
                         <span>—</span>
-                      )}
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -442,27 +462,10 @@ export function ExecutiveTeamRoster() {
           {rosterAction.type === "role" ? (
             <>
               <p>
-                Change {rosterAction.member.firstName} {rosterAction.member.lastName}’s role for{" "}
-                {rosterAction.semesterName}?
+                Change {rosterAction.member.firstName} {rosterAction.member.lastName}’s role to{" "}
+                {roleLabels[rosterAction.role]} for {rosterAction.semesterName}?
               </p>
-              <label className={styles.confirmationLabel} htmlFor="executive-team-role">
-                Role
-              </label>
-              <Select
-                id="executive-team-role"
-                data-qa="executive-team-role-select"
-                value={rosterAction.role}
-                onChange={(event) => setRosterAction({ ...rosterAction, role: event.target.value as ExecutiveRole })}
-                options={[
-                  { value: "executive", label: "Executive" },
-                  { value: "tournament_director", label: "Tournament Director" },
-                ]}
-                fullWidth
-              />
               <p>They will be signed out and must sign back in for the role to apply.</p>
-              {rosterAction.role === rosterAction.member.role && (
-                <p role="status">Select a different role to continue.</p>
-              )}
             </>
           ) : (
             <>

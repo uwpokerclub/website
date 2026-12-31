@@ -10,7 +10,6 @@ jest.mock("@/hooks", () => ({
   useCurrentSemester: jest.fn(),
 }));
 jest.mock("@/features/semesters/hooks/useSemesterQueries", () => ({ useSemesters: jest.fn() }));
-jest.mock("../hooks/useExecutiveTeamQueries", () => ({ useExecutiveTeam: jest.fn() }));
 jest.mock("../api/executiveTeamApi", () => ({ createExecutiveTeamActivationLink: jest.fn() }));
 jest.mock("../hooks/useExecutiveTeamQueries", () => ({
   useExecutiveTeam: jest.fn(),
@@ -355,22 +354,27 @@ describe("ExecutiveTeamRoster", () => {
     expect(screen.queryByRole("button", { name: "Add team member" })).not.toBeInTheDocument();
   });
 
-  it("confirms a role change with the selected semester and skips an unchanged role", async () => {
+  it("offers an inline role choice, confirms a different role, and resets canceled choices", async () => {
     const user = userEvent.setup();
     const mutateAsync = jest.fn().mockResolvedValue(undefined);
     (useChangeExecutiveTeamRole as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     (useExecutiveTeam as jest.Mock).mockReturnValue(queryResult({ data: { members: [member()] } }));
 
     render(<ExecutiveTeamRoster />);
-    await user.click(screen.getByRole("button", { name: "Change role" }));
-    expect(screen.getByText(/Change Ada Lovelace’s role for Fall 2026/)).toBeInTheDocument();
-    expect(screen.getByText(/signed out and must sign back in/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirm role change" })).toBeEnabled();
-    await user.selectOptions(screen.getByLabelText("Role"), "executive");
-    expect(screen.getByRole("button", { name: "Confirm role change" })).toBeDisabled();
+    const roleSelect = screen.getByLabelText("Role for Ada Lovelace");
+    expect(roleSelect).toHaveValue("executive");
+    await user.selectOptions(roleSelect, "executive");
+    expect(document.querySelector('[data-qa="executive-team-role-confirmation"]')).not.toBeInTheDocument();
     expect(mutateAsync).not.toHaveBeenCalled();
 
-    await user.selectOptions(screen.getByLabelText("Role"), "tournament_director");
+    await user.selectOptions(roleSelect, "tournament_director");
+    expect(screen.getByText(/Change Ada Lovelace’s role to Tournament Director for Fall 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/signed out and must sign back in/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText("Role for Ada Lovelace")).toHaveValue("executive");
+    expect(mutateAsync).not.toHaveBeenCalled();
+
+    await user.selectOptions(screen.getByLabelText("Role for Ada Lovelace"), "tournament_director");
     await user.click(screen.getByRole("button", { name: "Confirm role change" }));
     expect(mutateAsync).toHaveBeenCalledWith({
       semesterId: semester.id,
@@ -397,11 +401,10 @@ describe("ExecutiveTeamRoster", () => {
     );
 
     render(<ExecutiveTeamRoster />);
-    expect(screen.getAllByRole("button", { name: "Change role" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
-    expect(document.querySelector('[data-qa="executive-team-change-role-4"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-qa="executive-team-role-select-4"]')).toBeInTheDocument();
     expect(document.querySelector('[data-qa="executive-team-remove-4"]')).toBeInTheDocument();
-    expect(document.querySelector('[data-qa="executive-team-change-role-2"]')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-qa="executive-team-role-select-2"]')).not.toBeInTheDocument();
     expect(document.querySelector('[data-qa="executive-team-remove-3"]')).not.toBeInTheDocument();
     await user.click(document.querySelector('[data-qa="executive-team-remove-1"]')!);
     expect(screen.getByText(/Remove Ada Lovelace from the executive team for Fall 2026/)).toBeInTheDocument();
@@ -436,7 +439,7 @@ describe("ExecutiveTeamRoster", () => {
     });
     (useExecutiveTeam as jest.Mock).mockReturnValue(queryResult({ data: { members: [member()] } }));
     render(<ExecutiveTeamRoster />);
-    expect(screen.queryByRole("button", { name: "Change role" })).not.toBeInTheDocument();
+    expect(document.querySelector('[data-qa="executive-team-role-select-1"]')).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
   });
 

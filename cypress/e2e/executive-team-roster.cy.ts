@@ -219,13 +219,13 @@ describe("Executive team roster", () => {
     cy.getByData("executive-team-generate-link-702").should("exist");
     cy.getByData("executive-team-generate-link-705").should("not.exist");
     cy.getByData("executive-team-generate-link-704").should("not.exist");
-    cy.getByData("executive-team-change-role-703").should("exist");
+    cy.getByData("executive-team-role-select-703").should("exist");
     cy.getByData("executive-team-remove-703").should("exist");
-    cy.getByData("executive-team-change-role-702").should("exist");
+    cy.getByData("executive-team-role-select-702").should("exist");
     cy.getByData("executive-team-remove-702").should("exist");
-    cy.getByData("executive-team-change-role-705").should("not.exist");
+    cy.getByData("executive-team-role-select-705").should("not.exist");
     cy.getByData("executive-team-remove-705").should("not.exist");
-    cy.getByData("executive-team-change-role-704").should("not.exist");
+    cy.getByData("executive-team-role-select-704").should("not.exist");
     cy.getByData("executive-team-remove-704").should("not.exist");
   });
 
@@ -244,8 +244,10 @@ describe("Executive team roster", () => {
         const cookie = Array.isArray(setCookie) ? setCookie[0] : setCookie;
         expect(cookie).to.be.a("string");
         targetCookie = String(cookie).split(";")[0];
+        cy.request({ url: "/api/v2/session", headers: { Cookie: targetCookie }, log: false })
+          .its("body.username")
+          .should("eq", "hdrust0");
       });
-    cy.request({ url: "/api/v2/session", headers: { Cookie: targetCookie }, log: false }).its("status").should("eq", 200);
 
     cy.login("test_president", "password");
     cy.intercept("GET", "/api/v2/semesters", { log: false, body: { data: [firstSemester], total: 1 } }).as("actionSemesters");

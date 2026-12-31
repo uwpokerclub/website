@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Modal, Select, Table, type TableColumn, useToast } from "@uwpokerclub/components";
+import { FaTrash } from "react-icons/fa";
 import { QueryErrorState } from "@/components";
 import { useAuth, useCurrentSemester } from "@/hooks";
 import { ApiError } from "@/lib/apiClient";
@@ -353,10 +354,15 @@ export function ExecutiveTeamRoster() {
       render: (_value, member) => {
         const canManageMember = isManageableExecutiveMember(member, isReadOnly);
         const canGenerateLink = canManageMember && member.accountStatus === "pending_activation";
+        const memberName = `${member.firstName} ${member.lastName}`.trim() || "this member";
+        const removeLabel = `Remove ${memberName} from executive team`;
         const removeButton = canManageMember && canDelete && (
           <Button
             variant="destructive"
             size="small"
+            iconBefore={<FaTrash aria-hidden="true" />}
+            aria-label={removeLabel}
+            title={removeLabel}
             data-qa={`executive-team-remove-${member.memberId}`}
             onClick={() => {
               setActionError(null);
@@ -367,9 +373,7 @@ export function ExecutiveTeamRoster() {
                 member,
               });
             }}
-          >
-            Remove
-          </Button>
+          />
         );
         if (canGenerateLink) {
           return (

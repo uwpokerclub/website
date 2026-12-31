@@ -57,9 +57,13 @@ jest.mock("@uwpokerclub/components", () => ({
     children,
     onClick,
     disabled,
+    iconBefore,
+    title,
+    "aria-label": ariaLabel,
     "data-qa": dataQa,
-  }: ButtonHTMLAttributes<HTMLButtonElement> & { "data-qa"?: string }) => (
-    <button onClick={onClick} disabled={disabled} data-qa={dataQa}>
+  }: ButtonHTMLAttributes<HTMLButtonElement> & { "data-qa"?: string; iconBefore?: ReactNode }) => (
+    <button onClick={onClick} disabled={disabled} title={title} aria-label={ariaLabel} data-qa={dataQa}>
+      {iconBefore}
       {children}
     </button>
   ),
@@ -402,7 +406,11 @@ describe("ExecutiveTeamRoster", () => {
     );
 
     render(<ExecutiveTeamRoster />);
-    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /Remove .* from executive team/ })).toHaveLength(2);
+    const removeAda = document.querySelector('[data-qa="executive-team-remove-1"]');
+    expect(removeAda).toHaveAccessibleName("Remove Ada Lovelace from executive team");
+    expect(removeAda).toHaveAttribute("title", "Remove Ada Lovelace from executive team");
+    expect(removeAda).toHaveTextContent(/^$/);
     expect(document.querySelector('[data-qa="executive-team-role-select-4"]')).toBeInTheDocument();
     expect(document.querySelector('[data-qa="executive-team-remove-4"]')).toBeInTheDocument();
     expect(document.querySelector('[data-qa="executive-team-role-select-2"]')).not.toBeInTheDocument();
@@ -423,7 +431,7 @@ describe("ExecutiveTeamRoster", () => {
     (useRemoveExecutiveTeamMember as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     (useExecutiveTeam as jest.Mock).mockReturnValue(queryResult({ data: { members: [member()] } }));
     const view = render(<ExecutiveTeamRoster />);
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove Ada Lovelace from executive team" }));
 
     (useCurrentSemester as jest.Mock).mockReturnValue({
       currentSemester: { ...semester, id: "semester-2", name: "Winter 2027" },
@@ -441,7 +449,7 @@ describe("ExecutiveTeamRoster", () => {
     (useExecutiveTeam as jest.Mock).mockReturnValue(queryResult({ data: { members: [member()] } }));
     render(<ExecutiveTeamRoster />);
     expect(document.querySelector('[data-qa="executive-team-role-select-1"]')).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Remove .* from executive team/ })).not.toBeInTheDocument();
   });
 
   it("explains staged officer transition conflicts from the existing API error", async () => {
@@ -450,7 +458,7 @@ describe("ExecutiveTeamRoster", () => {
     (useRemoveExecutiveTeamMember as jest.Mock).mockReturnValue({ mutateAsync, isPending: false });
     (useExecutiveTeam as jest.Mock).mockReturnValue(queryResult({ data: { members: [member()] } }));
     render(<ExecutiveTeamRoster />);
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Remove Ada Lovelace from executive team" }));
     await user.click(screen.getByRole("button", { name: "Remove team member" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Manage it through the officer transition flow");
   });

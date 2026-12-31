@@ -429,13 +429,17 @@ func TestDashboardMembershipStats(t *testing.T) {
 		require.EqualValues(t, 100, *body.Comparison.TotalAsOf, "a completed comparison must use its exact total, not only its dated rows")
 	})
 
-	t.Run("reports totalAsOf null when the comparison term has no dated memberships", func(t *testing.T) {
+	t.Run("reports totalAsOf null when an in-progress comparison has no dated memberships", func(t *testing.T) {
 		require.NoError(t, container.ResetDatabase(ctx))
 		db := container.GetDB()
-		comparisonSemester, err := createDashboardTestSemester(db, "Fall 2025", time.Date(2025, 9, 1, 0, 0, 0, 0, time.UTC))
+		now := time.Now().UTC()
+		currentStart := now.AddDate(0, 0, -20)
+		comparisonStart := currentStart.AddDate(-1, 0, 0)
+		comparisonSemester, err := createDashboardTestSemester(db, "Prior", comparisonStart)
 		require.NoError(t, err)
-		currentSemester, err := createDashboardTestSemester(db, "Fall 2026", time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
+		currentSemester, err := createDashboardTestSemester(db, "Current", currentStart)
 		require.NoError(t, err)
+		require.True(t, currentSemester.EndDate.After(now), "the selected semester must still be in progress")
 		user, err := testutils.CreateTestUser(db, nextUserID(), "Undated", "User", "undated@uwaterloo.ca", models.FacultyMath, "u1")
 		require.NoError(t, err)
 		membership, err := createDashboardTestMembership(db, user.ID, comparisonSemester.ID, true, false, false)

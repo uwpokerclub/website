@@ -55,12 +55,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  min-width: 13rem;
+  min-width: 0;
   gap: 0.5rem;
+}
+
+.activationActionWithLink {
+  width: 14rem;
+  align-content: flex-start;
 }
 
 .rowActions {
   display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
   align-items: center;
   gap: 0.5rem;
 }
@@ -83,6 +90,10 @@
   border-radius: 4px;
   color: var(--color-gray-900, #212121);
   font: inherit;
+}
+
+.activationActionWithLink .activationLink {
+  min-width: 0;
 }
 
 .activationLink:focus-visible {
@@ -119,10 +130,4 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-@media (max-width: 700px) {
-  .activationAction {
-    min-width: 12rem;
-  }
 }

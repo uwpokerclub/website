@@ -92,7 +92,7 @@ function ActivationLinkAction({ semesterId, member }: { semesterId: string; memb
   };
 
   return (
-    <div className={styles.activationAction}>
+    <div className={`${styles.activationAction} ${generatedLink ? styles.activationActionWithLink : ""}`}>
       {generatedLink ? (
         <>
           <label className={styles.visuallyHidden} htmlFor={`activation-link-${member.memberId}`}>

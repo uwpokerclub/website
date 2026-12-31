@@ -52,6 +52,7 @@ jest.mock("@/components", () => ({
   ),
 }));
 jest.mock("@uwpokerclub/components", () => ({
+  Table: jest.requireActual("@uwpokerclub/components").Table,
   Button: ({
     children,
     onClick,

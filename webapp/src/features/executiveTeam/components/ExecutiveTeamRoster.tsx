@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Modal, Select, useToast } from "@uwpokerclub/components";
+import { Button, Modal, Select, Table, type TableColumn, useToast } from "@uwpokerclub/components";
 import { QueryErrorState } from "@/components";
 import { useAuth, useCurrentSemester } from "@/hooks";
 import { ApiError } from "@/lib/apiClient";
@@ -105,20 +105,20 @@ function ActivationLinkAction({ semesterId, member }: { semesterId: string; memb
             onFocus={(event) => event.currentTarget.select()}
             data-qa={`executive-team-activation-link-${member.memberId}`}
           />
-          <button type="button" className={styles.actionButton} onClick={() => void copy()}>
+          <Button variant="secondary" size="small" onClick={() => void copy()}>
             Copy link
-          </button>
+          </Button>
         </>
       ) : (
-        <button
-          type="button"
-          className={styles.actionButton}
+        <Button
+          variant="secondary"
+          size="small"
           onClick={() => void generate()}
           disabled={isGenerating}
           data-qa={`executive-team-generate-link-${member.memberId}`}
         >
           {isGenerating ? "Generating…" : "Generate replacement link"}
-        </button>
+        </Button>
       )}
       {error && (
         <p className={styles.actionError} role="alert">
@@ -253,14 +253,165 @@ export function ExecutiveTeamRoster() {
   const dateStatus = semesterRosterStatus(currentSemester, today);
   const isReadOnly = dateStatus === "past" || dateStatus === "unknown";
   const members = roster.data?.members ?? [];
+  const columns: TableColumn<ExecutiveTeamMember>[] = [
+    {
+      key: "name",
+      header: "Name",
+      accessor: (member) => `${member.firstName} ${member.lastName}`.trim() || "Name unavailable",
+      cellProps: (member) =>
+        ({
+          scope: "row",
+          "data-qa": `executive-team-name-${member.memberId}`,
+        }) as React.TdHTMLAttributes<HTMLTableCellElement>,
+    },
+    {
+      key: "questId",
+      header: "Quest ID",
+      accessor: (member) => member.questId || "Quest ID unavailable",
+      cellProps: (member) =>
+        ({ "data-qa": `executive-team-quest-id-${member.memberId}` }) as React.TdHTMLAttributes<HTMLTableCellElement>,
+    },
+    {
+      key: "role",
+      header: "Role",
+      accessor: (member) => member.role ?? "",
+      render: (_role, member) => {
+        const protectedRole = member.role ? protectedRoles.has(member.role) : false;
+        const canManageMember = isManageableExecutiveMember(member, isReadOnly);
+        if (canManageMember && canUpdate && isExecutiveRole(member.role)) {
+          const displayedRole =
+            rosterAction?.type === "role" &&
+            rosterAction.semesterId === currentSemester.id &&
+            rosterAction.member.memberId === member.memberId
+              ? rosterAction.role
+              : member.role;
+          return (
+            <div className={styles.inlineRole}>
+              <label className={styles.visuallyHidden} htmlFor={`executive-team-role-${member.memberId}`}>
+                Role for {member.firstName} {member.lastName}
+              </label>
+              <Select
+                id={`executive-team-role-${member.memberId}`}
+                data-qa={`executive-team-role-select-${member.memberId}`}
+                value={displayedRole}
+                onChange={(event) => {
+                  const role = event.target.value as ExecutiveTeamRole;
+                  if (role === member.role) {
+                    if (rosterAction?.type === "role" && rosterAction.member.memberId === member.memberId) {
+                      setRosterAction(null);
+                      setActionError(null);
+                    }
+                    return;
+                  }
+                  setActionError(null);
+                  setRosterAction({
+                    type: "role",
+                    semesterId: currentSemester.id,
+                    semesterName: currentSemester.name,
+                    member,
+                    role,
+                  });
+                }}
+                options={[
+                  { value: "executive", label: "Executive" },
+                  { value: "tournament_director", label: "Tournament Director" },
+                ]}
+                fullWidth
+              />
+            </div>
+          );
+        }
+        return (
+          <>
+            {member.role ? (roleLabels[member.role] ?? "Unknown role") : "Not assigned (no account)"}
+            {protectedRole && <span className={styles.guidance}>Managed through officer transition.</span>}
+          </>
+        );
+      },
+      cellProps: (member) =>
+        ({ "data-qa": `executive-team-role-${member.memberId}` }) as React.TdHTMLAttributes<HTMLTableCellElement>,
+    },
+    {
+      key: "accountStatus",
+      header: "Account status",
+      accessor: (member) => statusFor(member),
+      render: (_status, member) => (
+        <span
+          className={`${styles.status} ${member.hasLogin ? styles[member.accountStatus ?? "unknown"] : styles.noAccount}`}
+        >
+          {statusFor(member)}
+        </span>
+      ),
+      cellProps: (member) =>
+        ({ "data-qa": `executive-team-status-${member.memberId}` }) as React.TdHTMLAttributes<HTMLTableCellElement>,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      accessor: () => "",
+      sortable: false,
+      render: (_value, member) => {
+        const canManageMember = isManageableExecutiveMember(member, isReadOnly);
+        const canGenerateLink = canManageMember && member.accountStatus === "pending_activation";
+        const removeButton = canManageMember && canDelete && (
+          <Button
+            variant="destructive"
+            size="small"
+            data-qa={`executive-team-remove-${member.memberId}`}
+            onClick={() => {
+              setActionError(null);
+              setRosterAction({
+                type: "remove",
+                semesterId: currentSemester.id,
+                semesterName: currentSemester.name,
+                member,
+              });
+            }}
+          >
+            Remove
+          </Button>
+        );
+        if (canGenerateLink) {
+          return (
+            <div className={styles.rowActions}>
+              <ActivationLinkAction
+                key={`${currentSemester.id}:${member.username}`}
+                semesterId={currentSemester.id}
+                member={member}
+              />
+              {removeButton}
+            </div>
+          );
+        }
+        if (member.accountStatus === "pending_activation") {
+          const protectedRole = member.role ? protectedRoles.has(member.role) : false;
+          return (
+            <span>
+              {isReadOnly
+                ? "Unavailable for read-only semester"
+                : protectedRole
+                  ? "Use officer transition to replace this link"
+                  : "No activation action is available for this account"}
+            </span>
+          );
+        }
+        if (removeButton) {
+          return <div className={styles.rowActions}>{removeButton}</div>;
+        }
+        if (canManageMember && (canUpdate || canDelete)) return null;
+        return <span>—</span>;
+      },
+      cellProps: (member) =>
+        ({ "data-qa": `executive-team-actions-${member.memberId}` }) as React.TdHTMLAttributes<HTMLTableCellElement>,
+    },
+  ];
 
   return (
     <div className={styles.roster} data-qa="executive-team-roster">
       {canCreate && !isReadOnly && (
         <div className={styles.rosterActions}>
-          <button
-            type="button"
-            className={styles.actionButton}
+          <Button
+            size="small"
             onClick={() => {
               setAddModalSemesterId(currentSemester.id);
               setIsAddModalOpen(true);
@@ -268,7 +419,7 @@ export function ExecutiveTeamRoster() {
             data-qa="executive-team-add-member"
           >
             Add team member
-          </button>
+          </Button>
         </div>
       )}
       {dateStatus === "past" && (
@@ -287,124 +438,19 @@ export function ExecutiveTeamRoster() {
         </p>
       ) : (
         <div className={styles.tableWrapper}>
-          <table className={styles.table}>
-            <caption className={styles.visuallyHidden}>{currentSemester.name} executive roster</caption>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Quest ID</th>
-                <th scope="col">Role</th>
-                <th scope="col">Account status</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((member) => {
-                const protectedRole = member.role ? protectedRoles.has(member.role) : false;
-                const canManageMember = isManageableExecutiveMember(member, isReadOnly);
-                const canGenerateLink = canManageMember && member.accountStatus === "pending_activation";
-                const displayedRole =
-                  rosterAction?.type === "role" &&
-                  rosterAction.semesterId === currentSemester.id &&
-                  rosterAction.member.memberId === member.memberId
-                    ? rosterAction.role
-                    : member.role;
-                return (
-                  <tr key={member.memberId} data-qa={`executive-team-row-${member.memberId}`}>
-                    <th scope="row">{`${member.firstName} ${member.lastName}`.trim() || "Name unavailable"}</th>
-                    <td>{member.questId || "Quest ID unavailable"}</td>
-                    <td>
-                      {member.role ? (roleLabels[member.role] ?? "Unknown role") : "Not assigned (no account)"}
-                      {protectedRole && <span className={styles.guidance}>Managed through officer transition.</span>}
-                      {canManageMember && canUpdate && (
-                        <div className={styles.inlineRole}>
-                          <label className={styles.visuallyHidden} htmlFor={`executive-team-role-${member.memberId}`}>
-                            Role for {member.firstName} {member.lastName}
-                          </label>
-                          <Select
-                            id={`executive-team-role-${member.memberId}`}
-                            data-qa={`executive-team-role-select-${member.memberId}`}
-                            value={displayedRole ?? ""}
-                            onChange={(event) => {
-                              const role = event.target.value as ExecutiveTeamRole;
-                              if (role === member.role) {
-                                if (rosterAction?.type === "role" && rosterAction.member.memberId === member.memberId) {
-                                  setRosterAction(null);
-                                  setActionError(null);
-                                }
-                                return;
-                              }
-                              setActionError(null);
-                              setRosterAction({
-                                type: "role",
-                                semesterId: currentSemester.id,
-                                semesterName: currentSemester.name,
-                                member,
-                                role,
-                              });
-                            }}
-                            options={[
-                              { value: "executive", label: "Executive" },
-                              { value: "tournament_director", label: "Tournament Director" },
-                            ]}
-                            fullWidth
-                          />
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <span
-                        className={`${styles.status} ${member.hasLogin ? styles[member.accountStatus ?? "unknown"] : styles.noAccount}`}
-                      >
-                        {statusFor(member)}
-                      </span>
-                    </td>
-                    <td>
-                      {canManageMember && (canUpdate || canDelete) && (
-                        <div className={styles.activationAction}>
-                          {canDelete && (
-                            <button
-                              type="button"
-                              className={styles.actionButton}
-                              data-qa={`executive-team-remove-${member.memberId}`}
-                              onClick={() => {
-                                setActionError(null);
-                                setRosterAction({
-                                  type: "remove",
-                                  semesterId: currentSemester.id,
-                                  semesterName: currentSemester.name,
-                                  member,
-                                });
-                              }}
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {canGenerateLink ? (
-                        <ActivationLinkAction
-                          key={`${currentSemester.id}:${member.username}`}
-                          semesterId={currentSemester.id}
-                          member={member}
-                        />
-                      ) : member.accountStatus === "pending_activation" ? (
-                        <span>
-                          {isReadOnly
-                            ? "Unavailable for read-only semester"
-                            : protectedRole
-                              ? "Use officer transition to replace this link"
-                              : "No activation action is available for this account"}
-                        </span>
-                      ) : !canManageMember || (!canUpdate && !canDelete) ? (
-                        <span>—</span>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <Table
+            aria-label={`${currentSemester.name} executive roster`}
+            data-qa="executive-team-table"
+            variant="striped"
+            headerVariant="primary"
+            data={members}
+            columns={columns}
+            getRowKey={(member) => member.memberId}
+            rowProps={(member) =>
+              ({ "data-qa": `executive-team-row-${member.memberId}` }) as React.HTMLAttributes<HTMLTableRowElement>
+            }
+            emptyState={<p className={styles.message}>No executive members are recorded for this semester.</p>}
+          />
         </div>
       )}
       {canCreate && !isReadOnly && isAddModalOpen && (
